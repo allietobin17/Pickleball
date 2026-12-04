@@ -1,0 +1,245 @@
+{% extends "MainApp/base.html" %}
+
+{% block title %}{{ league.name }}{% endblock title %}
+
+{% block page_header %}
+  <div class="d-flex justify-content-between flex-wrap">
+    <div>
+      <p class="small-label mb-1">{{ league.get_skill_display }} · {{ league.get_division_display }}</p>
+      <h1 class="h2">{{ league.name }}</h1>
+      <p class="text-muted mb-0">
+        {{ league.get_event_type_display }} · {{ league.starts_on|date:"l, M j, Y" }}
+        at {{ league.starts_at|time:"g:i A" }}{% if league.ends_at %}–{{ league.ends_at|time:"g:i A" }}{% endif %}
+        · {{ league.weeks }} week{{ league.weeks|pluralize }}
+      </p>
+    </div>
+    <div class="mt-2">
+      {% if league.scores_locked or not score_open %}
+        <span class="badge badge-danger p-2">Score entry locked</span>
+      {% else %}
+        <span class="badge badge-success p-2">Score entry open</span>
+      {% endif %}
+    </div>
+  </div>
+{% endblock page_header %}
+
+{% block content %}
+  {% if is_staff %}
+    <section class="card mb-4">
+      <div class="card-header soft-green"><strong>Organizer tools</strong></div>
+      <div class="card-body">
+        <div class="row">
+          <div class="col-md-6 mb-3">
+            <p class="small-label mb-1">Private player join code</p>
+            <code class="h5">{{ league.join_code }}</code>
+            <p class="text-muted small mb-1">Share this code with players in this division and skill level.</p>
+            <img class="qr-image mt-2" width="130" height="130" src="{% url 'MainApp:join_qr' league.id %}" alt="QR code to join this league">
+          </div>
+          <div class="col-md-6 mb-3">
+            <p class="small-label mb-1">Spectator code</p>
+            <code class="h5">{{ league.spectator_code }}</code>
+            <p class="text-muted small mb-1">Anyone with this code can watch scores without seeing player accounts.</p>
+            <img class="qr-image mt-2" width="130" height="130" src="{% url 'MainApp:spectator_qr' league.id %}" alt="QR code for spectator scoreboard">
+            <p class="small mt-2"><a href="{% url 'MainApp:spectator' league.spectator_code %}">Open spectator scoreboard</a></p>
+          </div>
+        </div>
+
+        <div class="row border-top pt-3">
+          <div class="col-md-6 mb-3">
+            <strong>Players: {{ memberships|length }}</strong>
+            <p class="text-muted small">Accounts listed here are visible to league staff only.</p>
+            <ul class="small">
+              {% for membership in memberships %}
+                <li>{{ membership.user.username }}</li>
+              {% empty %}
+                <li>No players have joined yet.</li>
+              {% endfor %}
+            </ul>
+            <form method="post" action="{% url 'MainApp:add_player' league.id %}" class="form-inline">
+              {% csrf_token %}
+              <input class="form-control form-control-sm mr-2 mb-2" type="text" name="username" placeholder="Existing username" required>
+              <button class="btn btn-sm btn-outline-success mb-2" type="submit">Add player</button>
+            </form>
+          </div>
+          <div class="col-md-6 mb-3">
+            <strong>Teams: {{ league.teams.count }}</strong>
+            <p class="text-muted small">Teams are randomly paired. Mixed doubles pairs one woman and one man.</p>
+            <form method="post" action="{% url 'MainApp:make_teams' league.id %}" class="mb-2">
+              {% csrf_token %}
+              <button class="btn btn-sm btn-outline-success" type="submit" {% if league.teams.exists %}disabled{% endif %}>
+                {% if league.teams.exists %}Teams created{% else %}Randomly create teams{% endif %}
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <div class="row border-top pt-3">
+          <div class="col-md-6 mb-3">
+            <strong>Round-robin schedule</strong>
+            <p class="text-muted small">
+              {{ league.games_per_team }} games per team · {{ league.court_count }} court{{ league.court_count|pluralize }}
+              · {{ league.weeks }} week{{ league.weeks|pluralize }}
+            </p>
+            <form method="post" action="{% url 'MainApp:make_schedule' league.id %}">
+              {% csrf_token %}
+              <button class="btn btn-sm btn-outline-success" type="submit" {% if not league.teams.exists %}disabled{% endif %}>
+                {% if league.schedule_generated %}Regenerate schedule{% else %}Generate schedule{% endif %}
+              </button>
+            </form>
+          </div>
+          <div class="col-md-6 mb-3">
+            <strong>Scores and co-admins</strong>
+            <p class="text-muted small">
+              {% if league.score_deadline %}Score deadline: {{ league.score_deadline|date:"M j, Y g:i A" }}{% else %}No automatic score deadline{% endif %}
+            </p>
+            <form method="post" action="{% url 'MainApp:lock_scores' league.id %}" class="mb-3">
+              {% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger" type="submit">
+                {% if league.scores_locked %}Reopen score entry{% else %}Lock score entry{% endif %}
+              </button>
+            </form>
+            <form method="post" action="{% url 'MainApp:add_co_admin' league.id %}" class="form-inline">
+              {% csrf_token %}
+              <input class="form-control form-control-sm mr-2 mb-2" type="text" name="username" placeholder="Co-admin username" required>
+              <button class="btn btn-sm btn-outline-success mb-2" type="submit">Add co-admin</button>
+            </form>
+          </div>
+        </div>
+
+        {% if league.playoffs_enabled %}
+          <div class="border-top pt-3">
+            <strong>Playoffs</strong>
+            <p class="text-muted small">After every scheduled game has a score, create the bracket from wins and point differential.</p>
+            <form method="post" action="{% url 'MainApp:make_bracket' league.id %}">
+              {% csrf_token %}
+              <button class="btn btn-sm btn-outline-success" type="submit" {% if league.bracket_generated %}disabled{% endif %}>
+                {% if league.bracket_generated %}Bracket created{% else %}Create playoff bracket{% endif %}
+              </button>
+            </form>
+          </div>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
+  <div class="row">
+    <div class="col-lg-8">
+      <h2 class="h4">Schedule and scores</h2>
+      {% if games %}
+        {% regroup games by week as week_list %}
+        {% for week in week_list %}
+          <h3 class="h6 text-muted mt-3">WEEK {{ week.grouper }}</h3>
+          {% for game in week.list %}
+            <div class="card mb-2">
+              <div class="card-body py-3">
+                <div class="small-label mb-2">
+                  Round {{ game.round_number }} · Court {{ game.court_number }} · {{ game.scheduled_at|date:"D, M j · g:i A" }}
+                </div>
+                <div class="d-flex align-items-center">
+                  <strong class="flex-grow-1">{{ game.team_one.name }}</strong>
+                  <span class="score">{{ game.team_one_score|default:"–" }}</span>
+                  <span class="text-muted mx-2">vs</span>
+                  <span class="score">{{ game.team_two_score|default:"–" }}</span>
+                  <strong class="flex-grow-1 text-right">{{ game.team_two.name }}</strong>
+                </div>
+                {% if game.is_scored %}
+                  <div class="small text-success mt-2">FINAL · scores cannot be edited</div>
+                {% elif score_open %}
+                  {% if request.user in game.team_one.players.all or request.user in game.team_two.players.all %}
+                    <form class="form-inline mt-3" method="post" action="{% url 'MainApp:enter_score' league.id game.id %}">
+                      {% csrf_token %}
+                      <label class="sr-only" for="team_one_{{ game.id }}">{{ game.team_one.name }} score</label>
+                      <input class="form-control form-control-sm mr-2" id="team_one_{{ game.id }}" type="number" name="team_one_score" min="0" placeholder="{{ game.team_one.name }}" required>
+                      <span class="mr-2">to</span>
+                      <label class="sr-only" for="team_two_{{ game.id }}">{{ game.team_two.name }} score</label>
+                      <input class="form-control form-control-sm mr-2" id="team_two_{{ game.id }}" type="number" name="team_two_score" min="0" placeholder="{{ game.team_two.name }}" required>
+                      <button class="btn btn-sm btn-success mt-2 mt-sm-0" type="submit">Save final score</button>
+                    </form>
+                  {% endif %}
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        {% endfor %}
+      {% else %}
+        <div class="alert alert-light border">The organizer has not generated the schedule yet.</div>
+      {% endif %}
+
+      {% if league.bracket_generated %}
+        <h2 class="h4 mt-4">Playoff bracket</h2>
+        {% regroup bracket_games by round_number as bracket_rounds %}
+        {% for bracket_round in bracket_rounds %}
+          <h3 class="h6 text-muted mt-3">ROUND {{ bracket_round.grouper }}</h3>
+          {% for game in bracket_round.list %}
+            <div class="card mb-2">
+              <div class="card-body py-2">
+                <div class="d-flex align-items-center">
+                  <strong class="flex-grow-1">{% if game.team_one %}{{ game.team_one.name }}{% else %}TBD{% endif %}</strong>
+                  <span class="score">{{ game.team_one_score|default:"–" }}</span>
+                  <span class="text-muted mx-2">vs</span>
+                  <span class="score">{{ game.team_two_score|default:"–" }}</span>
+                  <strong class="flex-grow-1 text-right">{% if game.team_two %}{{ game.team_two.name }}{% else %}TBD{% endif %}</strong>
+                </div>
+                {% if not game.is_scored and game.team_one and game.team_two and score_open %}
+                  {% if request.user in game.team_one.players.all or request.user in game.team_two.players.all %}
+                    <form class="form-inline mt-2" method="post" action="{% url 'MainApp:enter_bracket_score' league.id game.id %}">
+                      {% csrf_token %}
+                      <input class="form-control form-control-sm mr-2" type="number" name="team_one_score" min="0" placeholder="Team 1" required>
+                      <input class="form-control form-control-sm mr-2" type="number" name="team_two_score" min="0" placeholder="Team 2" required>
+                      <button class="btn btn-sm btn-success mt-2 mt-sm-0" type="submit">Save score</button>
+                    </form>
+                  {% endif %}
+                {% elif game.is_scored %}
+                  <div class="small text-success mt-2">FINAL</div>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        {% endfor %}
+      {% endif %}
+    </div>
+
+    <aside class="col-lg-4 mt-4 mt-lg-0">
+      <div class="card mb-3">
+        <div class="card-header bg-white"><strong>Standings</strong></div>
+        <div class="card-body p-0">
+          <table class="table table-sm mb-0">
+            <thead class="thead-light">
+              <tr><th>Team</th><th>W</th><th>L</th><th>PF</th><th>PA</th><th>+/-</th></tr>
+            </thead>
+            <tbody>
+              {% for row in standings %}
+                <tr>
+                  <td>{{ row.team.name }}</td>
+                  <td>{{ row.wins }}</td>
+                  <td>{{ row.losses }}</td>
+                  <td>{{ row.points_for }}</td>
+                  <td>{{ row.points_against }}</td>
+                  <td>{{ row.differential|stringformat:"+d" }}</td>
+                </tr>
+              {% empty %}
+                <tr><td class="text-muted" colspan="6">Standings appear when teams are created.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="card-footer bg-white small text-muted">Ranked by wins, then losses, then point differential.</div>
+      </div>
+      <div class="card">
+        <div class="card-header bg-white"><strong>Division criteria</strong></div>
+        <div class="card-body small">
+          <p><strong>{{ league.get_skill_display }}</strong> skill level</p>
+          <p class="mb-0">
+            {% if league.division == "mixed" %}
+              Mixed doubles pairs one woman and one man.
+            {% elif league.division == "scrambled" %}
+              Players are randomly paired and teams play a round robin.
+            {% else %}
+              {{ league.get_division_display }} doubles uses two players per team.
+            {% endif %}
+          </p>
+        </div>
+      </div>
+    </aside>
+  </div>
+{% endblock content %}

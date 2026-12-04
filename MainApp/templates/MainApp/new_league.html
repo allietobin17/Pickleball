@@ -1,0 +1,25 @@
+{% extends "MainApp/base.html" %}
+{% load bootstrap4 %}
+
+{% block title %}Create a league{% endblock title %}
+
+{% block page_header %}
+  <h1 class="h2">Create a league or tournament</h1>
+  <p class="text-muted mb-0">Each skill level and division gets a separate join code.</p>
+{% endblock page_header %}
+
+{% block content %}
+  <form method="post" class="card card-body">
+    {% csrf_token %}
+    {% bootstrap_form form %}
+    <p class="text-muted small">
+      Games per team is a season total (up to 30). The schedule repeats matchups as needed
+      and spreads games across your selected weeks. You can use up to 8 courts. Set an end
+      time if games must fit within a single daily time window.
+    </p>
+    {% buttons %}
+      <button class="btn btn-success" type="submit">Create league</button>
+      <a class="btn btn-secondary" href="{% url 'MainApp:dashboard' %}">Cancel</a>
+    {% endbuttons %}
+  </form>
+{% endblock content %}

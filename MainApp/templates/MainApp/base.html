@@ -1,0 +1,69 @@
+{% load bootstrap4 %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>{% block title %}Rally Pickleball{% endblock title %}</title>
+    {% bootstrap_css %}
+    {% bootstrap_javascript jquery='full' %}
+    <style>
+      body { background: #f7f8f5; color: #23352a; }
+      .navbar-brand { color: #245c3e !important; font-weight: 700; }
+      .page-header { border-bottom: 1px solid #dfe5dc; margin-bottom: 1.5rem; padding-bottom: .75rem; }
+      .card { border-color: #e2e8df; }
+      .soft-green { background: #eff5e8; }
+      .score { font-size: 1.25rem; font-weight: 700; min-width: 2rem; text-align: center; }
+      .small-label { color: #68786b; font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+      .qr-image { background: white; border: 1px solid #e2e8df; padding: .5rem; }
+      .table td, .table th { vertical-align: middle; }
+    </style>
+  </head>
+  <body>
+    <nav class="navbar navbar-expand-md navbar-light bg-white mb-4 border-bottom">
+      <a class="navbar-brand" href="{% url 'MainApp:index' %}">Rally Pickleball</a>
+      <button class="navbar-toggler" type="button" data-toggle="collapse"
+        data-target="#navbarCollapse" aria-controls="navbarCollapse"
+        aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="navbarCollapse">
+        <ul class="navbar-nav mr-auto">
+          {% if user.is_authenticated %}
+            <li class="nav-item"><a class="nav-link" href="{% url 'MainApp:dashboard' %}">My leagues</a></li>
+            <li class="nav-item"><a class="nav-link" href="{% url 'MainApp:join_league' %}">Join a league</a></li>
+          {% endif %}
+        </ul>
+        <ul class="navbar-nav ml-auto">
+          {% if user.is_authenticated %}
+            <li class="nav-item"><span class="navbar-text mr-3">Hello, {{ user.username }}.</span></li>
+            <li class="nav-item">
+              <form action="{% url 'users:logout' %}" method="post">
+                {% csrf_token %}
+                <button class="nav-link btn btn-link border-0" type="submit">Log out</button>
+              </form>
+            </li>
+          {% else %}
+            <li class="nav-item"><a class="nav-link" href="{% url 'users:register' %}">Sign up</a></li>
+            <li class="nav-item"><a class="nav-link" href="{% url 'users:login' %}">Log in</a></li>
+          {% endif %}
+        </ul>
+      </div>
+    </nav>
+
+    <main role="main" class="container pb-5">
+      {% if messages %}
+        {% for message in messages %}
+          <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+              <span aria-hidden="true">&times;</span>
+            </button>
+          </div>
+        {% endfor %}
+      {% endif %}
+      <div class="page-header">{% block page_header %}{% endblock page_header %}</div>
+      {% block content %}{% endblock content %}
+    </main>
+  </body>
+</html>

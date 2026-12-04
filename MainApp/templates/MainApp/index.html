@@ -1,0 +1,43 @@
+{% extends "MainApp/base.html" %}
+
+{% block title %}Rally Pickleball{% endblock title %}
+
+{% block page_header %}
+  <div class="jumbotron soft-green">
+    <p class="small-label">Leagues and tournaments, organized</p>
+    <h1 class="display-4">Play more. Plan less.</h1>
+    <p class="lead">
+      Create a pickleball league, share a private join code, and let Rally
+      build the schedule, track scores, and sort out standings.
+    </p>
+    <a class="btn btn-success btn-lg" href="{% url 'users:register' %}" role="button">
+      Create your player account &raquo;
+    </a>
+    <a class="btn btn-outline-success btn-lg ml-sm-2 mt-2 mt-sm-0" href="{% url 'users:login' %}" role="button">
+      Log in
+    </a>
+  </div>
+{% endblock page_header %}
+
+{% block content %}
+  <div class="row">
+    <div class="col-md-4 mb-3">
+      <div class="card h-100"><div class="card-body">
+        <h5 class="card-title">Choose your format</h5>
+        <p class="card-text">Beginner, intermediate, or advanced. Women's, men's, mixed, or scrambled play.</p>
+      </div></div>
+    </div>
+    <div class="col-md-4 mb-3">
+      <div class="card h-100"><div class="card-body">
+        <h5 class="card-title">Play from a real schedule</h5>
+        <p class="card-text">Set teams, games, courts, dates, weeks, and match times. Waco events can use up to 8 courts.</p>
+      </div></div>
+    </div>
+    <div class="col-md-4 mb-3">
+      <div class="card h-100"><div class="card-body">
+        <h5 class="card-title">Keep results clear</h5>
+        <p class="card-text">Enter final scores, see team records and point totals, or share a spectator scoreboard.</p>
+      </div></div>
+    </div>
+  </div>
+{% endblock content %}

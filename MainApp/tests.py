@@ -1,0 +1,263 @@
+from datetime import date, datetime, time
+
+from django.contrib.auth.models import User
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import BracketGame, Game, League, Membership, PlayerProfile, Team
+from .scheduling import create_bracket, create_schedule, create_teams, save_bracket_score
+
+
+class LeaguePrivacyTests(TestCase):
+    def setUp(self):
+        self.player = User.objects.create_user(
+            username="player",
+            password="test-password-123",
+        )
+        self.other_player = User.objects.create_user(
+            username="other",
+            email="other@example.com",
+            password="test-password-123",
+        )
+        self.league = League.objects.create(
+            name="Beginner Women's League",
+            organizer=self.other_player,
+            skill=League.Skill.BEGINNER,
+            division=League.Division.WOMENS,
+            starts_on=date(2026, 6, 1),
+            starts_at=time(18, 0),
+        )
+
+    def test_dashboard_only_lists_joined_leagues(self):
+        Membership.objects.create(league=self.league, user=self.other_player)
+        self.client.login(username="player", password="test-password-123")
+
+        response = self.client.get(reverse("MainApp:dashboard"))
+
+        self.assertNotContains(response, self.league.name)
+
+    def test_nonmember_cannot_open_another_players_league(self):
+        self.client.login(username="player", password="test-password-123")
+
+        response = self.client.get(
+            reverse("MainApp:league", args=[self.league.id])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_player_can_join_with_code_but_not_see_unjoined_leagues(self):
+        response = self.client.post(
+            reverse("users:register"),
+            {
+                "username": "newplayer",
+                "email": "newplayer@example.com",
+                "gender": PlayerProfile.Gender.WOMAN,
+                "password1": "a-strong-password-123",
+                "password2": "a-strong-password-123",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            PlayerProfile.objects.filter(
+                user__username="newplayer",
+                gender=PlayerProfile.Gender.WOMAN,
+            ).exists()
+        )
+        self.assertFalse(self.league.memberships.filter(user__username="newplayer").exists())
+
+        response = self.client.post(
+            reverse("MainApp:join_league"),
+            {"code": self.league.join_code.lower()},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.league.memberships.filter(user__username="newplayer").exists())
+
+    def test_co_admin_can_manage_league_and_add_another_co_admin(self):
+        co_admin = User.objects.create_user(
+            username="coadmin",
+            password="test-password-123",
+        )
+        next_co_admin = User.objects.create_user(
+            username="nextadmin",
+            password="test-password-123",
+        )
+        self.league.co_admins.add(co_admin)
+        self.client.login(username="coadmin", password="test-password-123")
+
+        page = self.client.get(reverse("MainApp:league", args=[self.league.id]))
+        response = self.client.post(
+            reverse("MainApp:add_co_admin", args=[self.league.id]),
+            {"username": "nextadmin"},
+        )
+
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.league.co_admins.filter(id=next_co_admin.id).exists())
+
+    def test_spectator_page_does_not_show_player_account_names(self):
+        Membership.objects.create(league=self.league, user=self.other_player)
+
+        response = self.client.get(
+            reverse("MainApp:spectator", args=[self.league.spectator_code])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, self.other_player.username)
+        self.assertNotContains(response, self.other_player.email)
+
+
+class LeagueSchedulingTests(TestCase):
+    def setUp(self):
+        self.organizer = User.objects.create_user(
+            username="organizer",
+            password="test-password-123",
+        )
+        self.league = League.objects.create(
+            name="Four Week League",
+            organizer=self.organizer,
+            skill=League.Skill.INTERMEDIATE,
+            division=League.Division.MENS,
+            starts_on=date(2026, 6, 1),
+            starts_at=time(18, 0),
+            weeks=4,
+            court_count=8,
+            games_per_team=16,
+        )
+        for number in range(4):
+            Team.objects.create(
+                league=self.league,
+                name="Team " + str(number + 1),
+                seed=number + 1,
+            )
+
+    def test_four_teams_can_be_scheduled_for_sixteen_games_per_team(self):
+        create_schedule(self.league)
+
+        self.assertEqual(self.league.games.count(), 32)
+        for team in self.league.teams.all():
+            games_for_team = self.league.games.filter(team_one=team).count()
+            games_for_team += self.league.games.filter(team_two=team).count()
+            self.assertEqual(games_for_team, 16)
+        self.assertEqual(
+            set(self.league.games.values_list("week", flat=True)),
+            {1, 2, 3, 4},
+        )
+        self.assertLessEqual(
+            max(self.league.games.values_list("court_number", flat=True)),
+            8,
+        )
+
+    def test_schedule_rejects_games_that_do_not_fit_the_event_time(self):
+        self.league.ends_at = time(19, 0)
+        self.league.court_count = 1
+        self.league.save()
+
+        with self.assertRaisesMessage(ValueError, "will not fit"):
+            create_schedule(self.league)
+
+        self.assertEqual(self.league.games.count(), 0)
+
+    def test_playoff_bracket_uses_completed_standings_and_advances_winner(self):
+        self.league.playoffs_enabled = True
+        self.league.save(update_fields=["playoffs_enabled"])
+        create_schedule(self.league)
+        self.league.games.update(team_one_score=11, team_two_score=5)
+
+        create_bracket(self.league)
+
+        self.assertEqual(self.league.bracket_games.count(), 3)
+        first_round_game = self.league.bracket_games.get(round_number=1, slot=0)
+        final_game = self.league.bracket_games.get(round_number=2, slot=0)
+        self.assertIsNotNone(first_round_game.team_one_id)
+        self.assertIsNotNone(first_round_game.team_two_id)
+
+        save_bracket_score(first_round_game, 11, 5, self.organizer)
+        final_game.refresh_from_db()
+        self.assertIsNotNone(final_game.team_one_id)
+        self.assertTrue(
+            BracketGame.objects.filter(
+                league=self.league,
+                round_number=2,
+                slot=0,
+            ).exists()
+        )
+
+    def test_score_is_final_after_first_submission(self):
+        first_player = User.objects.create_user(
+            username="first_player",
+            password="test-password-123",
+        )
+        second_player = User.objects.create_user(
+            username="second_player",
+            password="test-password-123",
+        )
+        first_team = self.league.teams.get(seed=1)
+        second_team = self.league.teams.get(seed=2)
+        first_team.players.add(first_player)
+        second_team.players.add(second_player)
+        Membership.objects.create(league=self.league, user=first_player)
+        game = Game.objects.create(
+            league=self.league,
+            week=1,
+            round_number=1,
+            court_number=1,
+            scheduled_at=timezone.make_aware(
+                datetime.combine(self.league.starts_on, self.league.starts_at)
+            ),
+            team_one=first_team,
+            team_two=second_team,
+        )
+        self.client.login(username="first_player", password="test-password-123")
+        score_url = reverse(
+            "MainApp:enter_score",
+            args=[self.league.id, game.id],
+        )
+
+        self.client.post(
+            score_url,
+            {"team_one_score": 11, "team_two_score": 8},
+        )
+        game.refresh_from_db()
+        self.assertEqual(game.team_one_score, 11)
+
+        self.client.post(
+            score_url,
+            {"team_one_score": 4, "team_two_score": 11},
+        )
+        game.refresh_from_db()
+        self.assertEqual(game.team_one_score, 11)
+        self.assertEqual(game.team_two_score, 8)
+
+
+class TeamCreationTests(TestCase):
+    def setUp(self):
+        self.organizer = User.objects.create_user(
+            username="organizer",
+            password="test-password-123",
+        )
+        self.league = League.objects.create(
+            name="Women's Pool",
+            organizer=self.organizer,
+            skill=League.Skill.BEGINNER,
+            division=League.Division.WOMENS,
+            starts_on=date(2026, 6, 1),
+            starts_at=time(18, 0),
+        )
+
+    def test_team_creation_requires_division_eligibility(self):
+        for number in range(4):
+            player = User.objects.create_user(
+                username="player" + str(number),
+                password="test-password-123",
+            )
+            Membership.objects.create(league=self.league, user=player)
+            PlayerProfile.objects.create(
+                user=player,
+                gender=PlayerProfile.Gender.MAN,
+            )
+
+        with self.assertRaisesMessage(ValueError, "matching gender"):
+            create_teams(self.league)
+
+        self.assertEqual(self.league.teams.count(), 0)

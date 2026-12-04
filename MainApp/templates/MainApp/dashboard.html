@@ -1,0 +1,45 @@
+{% extends "MainApp/base.html" %}
+
+{% block title %}My leagues{% endblock title %}
+
+{% block page_header %}
+  <h1 class="h2">Your pickleball dashboard</h1>
+  <p class="text-muted mb-0">You only see leagues you joined or manage.</p>
+{% endblock page_header %}
+
+{% block content %}
+  <p>
+    <a class="btn btn-success" href="{% url 'MainApp:new_league' %}">Create a league</a>
+    <a class="btn btn-outline-success" href="{% url 'MainApp:join_league' %}">Join with a code</a>
+  </p>
+
+  {% if staff_leagues %}
+    <h2 class="h4 mt-4">Leagues you manage</h2>
+    <div class="list-group mb-4">
+      {% for league in staff_leagues %}
+        <a class="list-group-item list-group-item-action" href="{% url 'MainApp:league' league.id %}">
+          <strong>{{ league.name }}</strong>
+          <span class="text-muted"> · {{ league.get_skill_display }} · {{ league.get_division_display }}</span>
+          <span class="float-right">{{ league.starts_on|date:"M j, Y" }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <h2 class="h4 mt-4">Leagues you play in</h2>
+  {% if leagues %}
+    <div class="list-group">
+      {% for league in leagues %}
+        <a class="list-group-item list-group-item-action" href="{% url 'MainApp:league' league.id %}">
+          <strong>{{ league.name }}</strong>
+          <span class="text-muted"> · {{ league.get_skill_display }} · {{ league.get_division_display }}</span>
+          <span class="float-right">{{ league.starts_on|date:"M j, Y" }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="alert alert-light border">
+      You have not joined any leagues yet. Ask an organizer for a join code.
+    </div>
+  {% endif %}
+{% endblock content %}
