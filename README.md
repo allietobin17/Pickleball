@@ -58,3 +58,21 @@ To run the tests:
 ```text
 python manage.py test
 ```
+
+## Deploy on Render
+
+The Render startup script runs database migrations, collects static files, and
+starts Gunicorn. The included `render.yaml` uses `bash start.sh`; if configuring
+the existing Render service manually, set its Start Command to `bash start.sh`
+instead of `./start.sh`.
+
+Create a Render PostgreSQL database and set the web service's `DATABASE_URL` to
+its **Internal Database URL**. Without this setting, the app uses local SQLite,
+which is not persistent across Render deployments. Set `DJANGO_SECRET_KEY` to a
+generated secret. Set `DJANGO_DEBUG` to `False` in the Render dashboard; it also
+defaults to `False` when Render provides `RENDER_EXTERNAL_HOSTNAME`. That
+hostname is added to Django's allowed hosts and CSRF trusted origins automatically.
+
+To create the production admin account after deploying, open the Render Shell
+and run `python manage.py createsuperuser`. The local-only
+`create_class_admin` command is disabled when `DEBUG=False`.
