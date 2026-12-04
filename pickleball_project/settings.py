@@ -11,12 +11,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 debug_default = "False" if os.environ.get("RENDER_EXTERNAL_HOSTNAME") else "True"
 DEBUG = os.environ.get("DJANGO_DEBUG", debug_default).lower() in ["true", "1", "yes"]
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or os.environ.get("SECRET_KEY")
 if not SECRET_KEY:
     if DEBUG:
         SECRET_KEY = "django-insecure-class-project-key"
     else:
-        raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in the deployment environment.")
+        raise ImproperlyConfigured(
+            "Set DJANGO_SECRET_KEY or SECRET_KEY in the deployment environment."
+        )
 
 ALLOWED_HOSTS = [
     host.strip()
