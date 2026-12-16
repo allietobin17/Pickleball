@@ -140,6 +140,14 @@ class LeaguePrivacyTests(TestCase):
         self.assertEqual(response.status_code, 302)
         league = League.objects.get(name="Administrator League")
         self.assertEqual(league.organizer, administrator)
+        self.assertFalse(league.memberships.filter(user=administrator).exists())
+
+        join_response = self.client.post(
+            reverse("MainApp:join_league"),
+            {"code": league.join_code},
+        )
+
+        self.assertEqual(join_response.status_code, 302)
         self.assertTrue(league.memberships.filter(user=administrator).exists())
 
     def test_co_admin_can_manage_league_and_add_another_co_admin(self):

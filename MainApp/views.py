@@ -60,7 +60,6 @@ def new_league(request):
             league = form.save(commit=False)
             league.organizer = request.user
             league.save()
-            Membership.objects.create(league=league, user=request.user)
             messages.success(request, "Your league is ready. Share its join code with players.")
             return redirect("MainApp:league", league_id=league.id)
     return render(request, "MainApp/new_league.html", {"form": form})
