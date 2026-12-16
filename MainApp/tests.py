@@ -371,3 +371,95 @@ class TeamCreationTests(TestCase):
             create_teams(self.league)
 
         self.assertEqual(self.league.teams.count(), 0)
+
+    def test_staff_can_create_manual_teams_and_see_assigned_players(self):
+        players = []
+        for number in range(4):
+            player = User.objects.create_user(
+                username="manualplayer" + str(number),
+                password="test-password-123",
+            )
+            Membership.objects.create(league=self.league, user=player)
+            PlayerProfile.objects.create(
+                user=player,
+                gender=PlayerProfile.Gender.WOMAN,
+            )
+            players.append(player)
+
+        self.client.login(username="organizer", password="test-password-123")
+        manual_team_url = reverse("MainApp:make_manual_team", args=[self.league.id])
+        first_response = self.client.post(
+            manual_team_url,
+            {"player_one": players[0].id, "player_two": players[1].id},
+        )
+
+        self.assertEqual(first_response.status_code, 302)
+        first_team = self.league.teams.get(seed=1)
+        self.assertSetEqual(
+            set(first_team.players.values_list("id", flat=True)),
+            {players[0].id, players[1].id},
+        )
+
+        page = self.client.get(reverse("MainApp:league", args=[self.league.id]))
+        self.assertContains(page, "Team 1")
+        self.assertContains(page, players[0].username)
+        self.assertContains(page, players[1].username)
+        self.assertContains(page, "Create team manually")
+
+        duplicate_response = self.client.post(
+            manual_team_url,
+            {"player_one": players[0].id, "player_two": players[2].id},
+        )
+
+        self.assertEqual(duplicate_response.status_code, 302)
+        self.assertEqual(self.league.teams.count(), 1)
+
+        second_response = self.client.post(
+            manual_team_url,
+            {"player_one": players[2].id, "player_two": players[3].id},
+        )
+
+        self.assertEqual(second_response.status_code, 302)
+        second_team = self.league.teams.get(seed=2)
+        self.assertSetEqual(
+            set(second_team.players.values_list("id", flat=True)),
+            {players[2].id, players[3].id},
+        )
+
+    def test_manual_teams_require_staff_and_match_division(self):
+        member = User.objects.create_user(
+            username="manualmember",
+            password="test-password-123",
+        )
+        other_player = User.objects.create_user(
+            username="manualother",
+            password="test-password-123",
+        )
+        Membership.objects.create(league=self.league, user=member)
+        Membership.objects.create(league=self.league, user=other_player)
+        PlayerProfile.objects.create(
+            user=member,
+            gender=PlayerProfile.Gender.WOMAN,
+        )
+        PlayerProfile.objects.create(
+            user=other_player,
+            gender=PlayerProfile.Gender.MAN,
+        )
+        manual_team_url = reverse("MainApp:make_manual_team", args=[self.league.id])
+
+        self.client.login(username="manualmember", password="test-password-123")
+        denied_response = self.client.post(
+            manual_team_url,
+            {"player_one": member.id, "player_two": other_player.id},
+        )
+        self.assertEqual(denied_response.status_code, 404)
+
+        self.client.logout()
+        self.client.login(username="organizer", password="test-password-123")
+        invalid_pair_response = self.client.post(
+            manual_team_url,
+            {"player_one": member.id, "player_two": other_player.id},
+        )
+
+        self.assertEqual(invalid_pair_response.status_code, 302)
+        self.assertEqual(self.league.teams.count(), 0)

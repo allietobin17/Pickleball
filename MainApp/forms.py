@@ -1,8 +1,9 @@
 """Forms for creating pickleball leagues and entering game results."""
 
 from django import forms
+from django.contrib.auth.models import User
 
-from .models import Game, League
+from .models import Game, League, Membership, PlayerProfile, Team
 
 
 class LeagueForm(forms.ModelForm):
@@ -65,6 +66,85 @@ class UsernameForm(forms.Form):
     """Look up an existing account to add as a player or co-admin."""
 
     username = forms.CharField(max_length=150)
+
+
+class ManualTeamForm(forms.Form):
+    """Choose two unassigned league members for a doubles team."""
+
+    player_one = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        label="First player",
+    )
+    player_two = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        label="Second player",
+    )
+
+    def __init__(self, league, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        member_ids = Membership.objects.filter(league=league).values_list(
+            "user_id",
+            flat=True,
+        )
+        assigned_player_ids = Team.objects.filter(
+            league=league,
+            players__isnull=False,
+        ).values_list("players__id", flat=True)
+        self.available_players = (
+            User.objects.filter(id__in=member_ids)
+            .exclude(id__in=assigned_player_ids)
+            .order_by("username")
+        )
+        self.fields["player_one"].queryset = self.available_players
+        self.fields["player_two"].queryset = self.available_players
+        self.league = league
+
+    def clean(self):
+        cleaned_data = super().clean()
+        player_one = cleaned_data.get("player_one")
+        player_two = cleaned_data.get("player_two")
+        if not player_one or not player_two:
+            return cleaned_data
+        if player_one == player_two:
+            self.add_error("player_two", "Choose two different players.")
+            return cleaned_data
+
+        genders = dict(
+            PlayerProfile.objects.filter(
+                user_id__in=[player_one.id, player_two.id]
+            ).values_list("user_id", "gender")
+        )
+        gender_one = genders.get(player_one.id, PlayerProfile.Gender.PRIVATE)
+        gender_two = genders.get(player_two.id, PlayerProfile.Gender.PRIVATE)
+
+        if self.league.division == League.Division.WOMENS:
+            if any(
+                gender != PlayerProfile.Gender.WOMAN
+                for gender in [gender_one, gender_two]
+            ):
+                self.add_error(
+                    None,
+                    "Both players must match the gender required for this division.",
+                )
+        elif self.league.division == League.Division.MENS:
+            if any(
+                gender != PlayerProfile.Gender.MAN
+                for gender in [gender_one, gender_two]
+            ):
+                self.add_error(
+                    None,
+                    "Both players must match the gender required for this division.",
+                )
+        elif self.league.division == League.Division.MIXED:
+            if {gender_one, gender_two} != {
+                PlayerProfile.Gender.WOMAN,
+                PlayerProfile.Gender.MAN,
+            }:
+                self.add_error(
+                    None,
+                    "Mixed doubles teams must pair one woman and one man.",
+                )
+        return cleaned_data
 
 
 class GameScoreForm(forms.ModelForm):

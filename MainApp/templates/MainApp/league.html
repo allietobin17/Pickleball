@@ -1,4 +1,5 @@
 {% extends "MainApp/base.html" %}
+{% load bootstrap4 %}
 
 {% block title %}{{ league.name }}{% endblock title %}
 
@@ -72,13 +73,42 @@
           </div>
           <div class="col-md-6 mb-3">
             <strong>Teams: {{ league.teams.count }}</strong>
-            <p class="text-muted small">Teams are randomly paired. Mixed doubles pairs one woman and one man.</p>
+            <p class="text-muted small">
+              Generate random teams or select a pair manually. Mixed doubles pairs one woman and one man.
+            </p>
             <form method="post" action="{% url 'MainApp:make_teams' league.id %}" class="mb-2">
               {% csrf_token %}
               <button class="btn btn-sm btn-outline-success" type="submit" {% if league.teams.exists %}disabled{% endif %}>
                 {% if league.teams.exists %}Teams created{% else %}Randomly create teams{% endif %}
               </button>
             </form>
+            {% if teams %}
+              <ul class="list-group list-group-flush small mb-3">
+                {% for team in teams %}
+                  <li class="list-group-item px-0">
+                    <strong>{{ team.name }}:</strong>
+                    {% for player in team.players.all %}
+                      {{ player.username }}{% if not forloop.last %}, {% endif %}
+                    {% empty %}
+                      No players assigned.
+                    {% endfor %}
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+            {% if can_create_manual_team %}
+              <form method="post" action="{% url 'MainApp:make_manual_team' league.id %}">
+                {% csrf_token %}
+                {% bootstrap_form manual_team_form %}
+                <button class="btn btn-sm btn-outline-success" type="submit">Create team manually</button>
+              </form>
+            {% elif team_changes_locked %}
+              <p class="text-muted small mb-0">Teams cannot be changed after the schedule is created.</p>
+            {% else %}
+              <p class="text-muted small mb-0">
+                Manual teams need at least two unassigned league members.
+              </p>
+            {% endif %}
           </div>
         </div>
 
@@ -91,7 +121,7 @@
             </p>
             <form method="post" action="{% url 'MainApp:make_schedule' league.id %}">
               {% csrf_token %}
-              <button class="btn btn-sm btn-outline-success" type="submit" {% if not league.teams.exists %}disabled{% endif %}>
+              <button class="btn btn-sm btn-outline-success" type="submit" {% if league.teams.count < 2 %}disabled{% endif %}>
                 {% if league.schedule_generated %}Regenerate schedule{% else %}Generate schedule{% endif %}
               </button>
             </form>

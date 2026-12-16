@@ -7,14 +7,16 @@ import qrcode
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.db import transaction
+from django.db.models import Max
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .forms import GameScoreForm, JoinLeagueForm, LeagueForm, UsernameForm
-from .models import BracketGame, Game, League, Membership
+from .forms import GameScoreForm, JoinLeagueForm, LeagueForm, ManualTeamForm, UsernameForm
+from .models import BracketGame, Game, League, Membership, Team
 from .scheduling import create_bracket, create_schedule, create_teams, save_bracket_score
 
 
@@ -156,6 +158,17 @@ def league(request, league_id):
     games = current_league.games.select_related("team_one", "team_two")
     bracket_games = current_league.bracket_games.select_related("team_one", "team_two")
     memberships = current_league.memberships.select_related("user")
+    team_changes_locked = (
+        current_league.schedule_generated
+        or current_league.games.exists()
+        or current_league.bracket_games.exists()
+    )
+    teams = (
+        current_league.teams.prefetch_related("players").order_by("seed")
+        if is_staff
+        else []
+    )
+    manual_team_form = ManualTeamForm(current_league) if is_staff else None
     return render(
         request,
         "MainApp/league.html",
@@ -166,6 +179,15 @@ def league(request, league_id):
             "bracket_games": bracket_games,
             "standings": _make_standings(current_league),
             "memberships": memberships if is_staff else [],
+            "teams": teams,
+            "manual_team_form": manual_team_form,
+            "team_changes_locked": team_changes_locked,
+            "can_create_manual_team": (
+                manual_team_form.available_players.count() >= 2
+                and not team_changes_locked
+                if manual_team_form
+                else False
+            ),
             "score_open": current_league.can_submit_scores(),
         },
     )
@@ -184,6 +206,60 @@ def make_teams(request, league_id):
         messages.error(request, str(error))
     else:
         messages.success(request, "Players have been randomly paired into teams.")
+    return redirect("MainApp:league", league_id=league_id)
+
+
+@login_required
+@require_POST
+def make_manual_team(request, league_id):
+    """Create one doubles team from two selected, unassigned league members."""
+    current_league = get_object_or_404(League, id=league_id)
+    if not current_league.is_staff(request.user):
+        raise Http404
+    if (
+        current_league.schedule_generated
+        or current_league.games.exists()
+        or current_league.bracket_games.exists()
+    ):
+        messages.error(request, "Teams cannot be changed after the schedule is created.")
+        return redirect("MainApp:league", league_id=league_id)
+
+    form = ManualTeamForm(current_league, data=request.POST)
+    if not form.is_valid():
+        for field_errors in form.errors.values():
+            for error in field_errors:
+                messages.error(request, error)
+        return redirect("MainApp:league", league_id=league_id)
+
+    players = [form.cleaned_data["player_one"], form.cleaned_data["player_two"]]
+    with transaction.atomic():
+        locked_league = League.objects.select_for_update().get(pk=current_league.pk)
+        memberships = list(
+            Membership.objects.select_for_update().filter(
+                league=locked_league,
+                user_id__in=[player.id for player in players],
+            )
+        )
+        if len(memberships) != 2:
+            messages.error(request, "Both selected players must still be league members.")
+        elif (
+            locked_league.schedule_generated
+            or locked_league.games.exists()
+            or locked_league.bracket_games.exists()
+        ):
+            messages.error(request, "Teams cannot be changed after the schedule is created.")
+        elif locked_league.teams.filter(players__in=players).exists():
+            messages.error(request, "One or both selected players are already on a team.")
+        else:
+            last_seed = locked_league.teams.aggregate(max_seed=Max("seed"))["max_seed"] or 0
+            team_seed = last_seed + 1
+            team = Team.objects.create(
+                league=locked_league,
+                name="Team " + str(team_seed),
+                seed=team_seed,
+            )
+            team.players.add(*players)
+            messages.success(request, team.name + " was created with the selected players.")
     return redirect("MainApp:league", league_id=league_id)
 
 
