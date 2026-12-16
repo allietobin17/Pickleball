@@ -1,0 +1,14 @@
+{% extends "MainApp/base.html" %}
+
+{% block title %}Access denied{% endblock title %}
+
+{% block page_header %}
+  <h1 class="h2">Access denied</h1>
+{% endblock page_header %}
+
+{% block content %}
+  <div class="alert alert-danger" role="alert">
+    Only the site administrator can create leagues.
+  </div>
+  <a class="btn btn-outline-success" href="{% url 'MainApp:dashboard' %}">Return to your dashboard</a>
+{% endblock content %}

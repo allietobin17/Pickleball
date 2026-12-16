@@ -1,27 +1,38 @@
-from io import StringIO
-from unittest.mock import patch
-
 from django.contrib.auth.models import User
-from django.core.management import CommandError, call_command
-from django.test import TestCase, override_settings
+from django.test import TestCase
+from django.urls import reverse
+
+from MainApp.models import PlayerProfile
 
 
-class ClassAdminCommandTests(TestCase):
-    @override_settings(DEBUG=True)
-    @patch(
-        "users.management.commands.create_class_admin.getpass",
-        side_effect=["mypassword", "mypassword"],
-    )
-    @patch("builtins.input", return_value="admin")
-    def test_creates_requested_local_admin_credentials(self, _input_mock, _getpass_mock):
-        call_command("create_class_admin", stdout=StringIO())
+class RegistrationTests(TestCase):
+    def test_registration_creates_standard_user_who_can_log_in(self):
+        response = self.client.post(
+            reverse("users:register"),
+            {
+                "username": "newplayer",
+                "email": "newplayer@example.com",
+                "gender": PlayerProfile.Gender.WOMAN,
+                "password1": "a-strong-password-123",
+                "password2": "a-strong-password-123",
+                "is_staff": "on",
+                "is_superuser": "on",
+            },
+        )
 
-        admin = User.objects.get(username="admin")
-        self.assertTrue(admin.is_staff)
-        self.assertTrue(admin.is_superuser)
-        self.assertTrue(admin.check_password("mypassword"))
+        self.assertEqual(response.status_code, 302)
+        player = User.objects.get(username="newplayer")
+        self.assertFalse(player.is_staff)
+        self.assertFalse(player.is_superuser)
 
-    @override_settings(DEBUG=False)
-    def test_refuses_to_create_weak_admin_outside_debug(self):
-        with self.assertRaises(CommandError):
-            call_command("create_class_admin", stdout=StringIO())
+        self.client.post(reverse("users:logout"))
+        login_response = self.client.post(
+            reverse("users:login"),
+            {"username": "newplayer", "password": "a-strong-password-123"},
+        )
+
+        self.assertEqual(login_response.status_code, 302)
+        self.assertEqual(
+            self.client.get(reverse("MainApp:dashboard")).status_code,
+            200,
+        )

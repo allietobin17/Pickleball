@@ -9,7 +9,13 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-debug_default = "False" if os.environ.get("RENDER_EXTERNAL_HOSTNAME") else "True"
+IS_RENDER = bool(
+    os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+    or os.environ.get("RENDER_SERVICE_ID")
+    or os.environ.get("RENDER_INSTANCE_ID")
+    or os.environ.get("RENDER", "").lower() in ["1", "true", "yes"]
+)
+debug_default = "False" if IS_RENDER else "True"
 DEBUG = os.environ.get("DJANGO_DEBUG", debug_default).lower() in ["true", "1", "yes"]
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or os.environ.get("SECRET_KEY")
 if not SECRET_KEY:
@@ -93,6 +99,11 @@ if DATABASE_URL:
             ssl_require=not DEBUG,
         )
     }
+elif IS_RENDER or not DEBUG:
+    raise ImproperlyConfigured(
+        "DATABASE_URL must be set to a persistent PostgreSQL database "
+        "when DEBUG=False or when running on Render."
+    )
 else:
     DATABASES = {
         "default": {

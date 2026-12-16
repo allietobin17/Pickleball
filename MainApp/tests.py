@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -72,6 +72,75 @@ class LeaguePrivacyTests(TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertTrue(self.league.memberships.filter(user__username="newplayer").exists())
+
+    def test_regular_user_cannot_create_league_from_page_or_post(self):
+        self.client.login(username="player", password="test-password-123")
+
+        dashboard = self.client.get(reverse("MainApp:dashboard"))
+        get_response = self.client.get(reverse("MainApp:new_league"))
+        post_response = self.client.post(
+            reverse("MainApp:new_league"),
+            {"name": "Unauthorized League"},
+        )
+
+        self.assertNotContains(dashboard, "Create a league")
+        self.assertEqual(get_response.status_code, 403)
+        self.assertContains(
+            get_response,
+            "Only the site administrator can create leagues.",
+            status_code=403,
+        )
+        self.assertEqual(post_response.status_code, 403)
+        self.assertFalse(League.objects.filter(name="Unauthorized League").exists())
+
+    @override_settings(
+        STORAGES={
+            "default": {
+                "BACKEND": "django.core.files.storage.FileSystemStorage",
+            },
+            "staticfiles": {
+                "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+            },
+        }
+    )
+    def test_superuser_can_sign_in_through_site_login_and_create_league(self):
+        administrator = User.objects.create_superuser(
+            username="siteadmin",
+            email="admin@example.com",
+            password="test-password-123",
+        )
+        login_response = self.client.post(
+            reverse("users:login"),
+            {"username": administrator.username, "password": "test-password-123"},
+        )
+
+        self.assertEqual(login_response.status_code, 302)
+        self.assertEqual(
+            self.client.get(reverse("admin:index")).status_code,
+            200,
+        )
+        dashboard = self.client.get(reverse("MainApp:dashboard"))
+        self.assertContains(dashboard, "Create a league")
+        response = self.client.post(
+            reverse("MainApp:new_league"),
+            {
+                "name": "Administrator League",
+                "skill": League.Skill.BEGINNER,
+                "division": League.Division.WOMENS,
+                "event_type": League.EventType.LEAGUE,
+                "starts_on": "2026-07-01",
+                "starts_at": "18:00",
+                "weeks": 1,
+                "court_count": 1,
+                "games_per_team": 3,
+                "playoffs_enabled": False,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        league = League.objects.get(name="Administrator League")
+        self.assertEqual(league.organizer, administrator)
+        self.assertTrue(league.memberships.filter(user=administrator).exists())
 
     def test_co_admin_can_manage_league_and_add_another_co_admin(self):
         co_admin = User.objects.create_user(

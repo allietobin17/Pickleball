@@ -44,7 +44,14 @@ def dashboard(request):
 
 @login_required
 def new_league(request):
-    """Create a league owned by the signed-in organizer."""
+    """Create a league owned by the signed-in site administrator."""
+    if not request.user.is_superuser:
+        return render(
+            request,
+            "MainApp/forbidden.html",
+            status=403,
+        )
+
     if request.method != "POST":
         form = LeagueForm()
     else:

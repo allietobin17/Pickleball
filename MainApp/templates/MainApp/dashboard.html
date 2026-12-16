@@ -9,7 +9,9 @@
 
 {% block content %}
   <p>
-    <a class="btn btn-success" href="{% url 'MainApp:new_league' %}">Create a league</a>
+    {% if user.is_superuser %}
+      <a class="btn btn-success" href="{% url 'MainApp:new_league' %}">Create a league</a>
+    {% endif %}
     <a class="btn btn-outline-success" href="{% url 'MainApp:join_league' %}">Join with a code</a>
   </p>
 
