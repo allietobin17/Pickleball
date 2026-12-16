@@ -93,6 +93,39 @@ class LeaguePrivacyTests(TestCase):
         self.assertEqual(post_response.status_code, 403)
         self.assertFalse(League.objects.filter(name="Unauthorized League").exists())
 
+    def test_league_staff_can_remove_a_player_but_regular_members_cannot(self):
+        membership = Membership.objects.create(
+            league=self.league,
+            user=self.player,
+        )
+        remove_url = reverse(
+            "MainApp:remove_player",
+            args=[self.league.id, self.player.id],
+        )
+        self.client.login(username="player", password="test-password-123")
+
+        forbidden_response = self.client.post(remove_url)
+
+        self.assertEqual(forbidden_response.status_code, 404)
+        self.assertTrue(Membership.objects.filter(id=membership.id).exists())
+
+        self.client.logout()
+        self.client.login(username="other", password="test-password-123")
+        page = self.client.get(reverse("MainApp:league", args=[self.league.id]))
+
+        self.assertContains(page, "Remove")
+        self.assertEqual(self.client.get(remove_url).status_code, 405)
+        response = self.client.post(remove_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Membership.objects.filter(id=membership.id).exists())
+        self.client.logout()
+        self.client.login(username="player", password="test-password-123")
+        self.assertEqual(
+            self.client.get(reverse("MainApp:league", args=[self.league.id])).status_code,
+            404,
+        )
+
     @override_settings(
         STORAGES={
             "default": {

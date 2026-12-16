@@ -273,6 +273,25 @@ def add_player(request, league_id):
 
 @login_required
 @require_POST
+def remove_player(request, league_id, player_id):
+    """Remove a player's league membership without deleting their match history."""
+    current_league = get_object_or_404(League, id=league_id)
+    if not current_league.is_staff(request.user):
+        raise Http404
+
+    membership = get_object_or_404(
+        Membership,
+        league=current_league,
+        user_id=player_id,
+    )
+    username = membership.user.username
+    membership.delete()
+    messages.success(request, username + " was removed from the league.")
+    return redirect("MainApp:league", league_id=league_id)
+
+
+@login_required
+@require_POST
 def add_co_admin(request, league_id):
     """Let the league organizer add another registered co-admin."""
     current_league = get_object_or_404(League, id=league_id)

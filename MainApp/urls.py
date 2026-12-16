@@ -16,6 +16,11 @@ urlpatterns = [
     path("leagues/<int:league_id>/schedule/", views.make_schedule, name="make_schedule"),
     path("leagues/<int:league_id>/lock-scores/", views.lock_scores, name="lock_scores"),
     path("leagues/<int:league_id>/players/", views.add_player, name="add_player"),
+    path(
+        "leagues/<int:league_id>/players/<int:player_id>/remove/",
+        views.remove_player,
+        name="remove_player",
+    ),
     path("leagues/<int:league_id>/co-admins/", views.add_co_admin, name="add_co_admin"),
     path(
         "leagues/<int:league_id>/games/<int:game_id>/score/",
